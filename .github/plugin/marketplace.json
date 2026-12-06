@@ -1,0 +1,24 @@
+{
+  "name": "ai-sdlc-marketplace",
+  "owner": {
+    "name": "ai-sdlc"
+  },
+  "plugins": [
+    {
+      "name": "ai-sdlc",
+      "description": "AI SDLC agents, skills, and GitHub, Playwright, and Chrome DevTools MCP configuration.",
+      "version": "1.0.0",
+      "source": "./plugin"
+    },
+    {
+      "name": "tokeneconomizer",
+      "description": "Micro-skills learned per repository, tool pruning of tools a repository never uses, and a failure-loop guard.",
+      "source": {
+        "source": "github",
+        "repo": "microsoft/TokenEconomizer",
+        "ref": "7993da53b42288263e2837c96707a2fc30f90066",
+        "path": "plugin"
+      }
+    }
+  ]
+}

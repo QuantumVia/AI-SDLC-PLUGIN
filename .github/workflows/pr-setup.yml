@@ -1,0 +1,75 @@
+name: Set up pull requests
+
+on:
+  pull_request_target:
+    types: [opened, ready_for_review, synchronize, edited]
+
+permissions:
+  issues: write
+  pull-requests: write
+
+jobs:
+  setup:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      PR_NUMBER: ${{ github.event.pull_request.number }}
+      PR_AUTHOR: ${{ github.event.pull_request.user.login }}
+      PR_TITLE: ${{ github.event.pull_request.title }}
+    steps:
+      - name: Assign the author
+        if: github.event.action == 'opened'
+        run: gh api "repos/$GH_REPO/issues/$PR_NUMBER/assignees" -f "assignees[]=$PR_AUTHOR"
+
+      - name: Apply a change-type label
+        if: ${{ always() }}
+        shell: bash
+        run: |
+          subjects=$(gh api --paginate "repos/$GH_REPO/pulls/$PR_NUMBER/commits" \
+            --jq '.[].commit.message | split("\n")[0]')
+          files=$(gh api --paginate "repos/$GH_REPO/pulls/$PR_NUMBER/files" \
+            --jq '.[].filename')
+          pattern='^(feat|fix|docs)(\([^)]+\))?!?:'
+          enhancement=false
+          bug=false
+          documentation=false
+          while IFS= read -r subject; do
+            if [[ "$subject" =~ $pattern ]]; then
+              case "${BASH_REMATCH[1]}" in
+                feat) enhancement=true ;;
+                fix) bug=true ;;
+                docs) documentation=true ;;
+              esac
+            fi
+          done <<< "$(printf '%s\n%s' "$PR_TITLE" "$subjects")"
+          while IFS= read -r file; do
+            case "$file" in
+              README.md|*/README.md|docs/*) documentation=true ;;
+            esac
+          done <<< "$files"
+          labels=()
+          if $enhancement; then labels+=(-f 'labels[]=enhancement'); fi
+          if $bug; then labels+=(-f 'labels[]=bug'); fi
+          if $documentation; then labels+=(-f 'labels[]=documentation'); fi
+          if ((${#labels[@]})); then
+            gh api "repos/$GH_REPO/issues/$PR_NUMBER/labels" "${labels[@]}"
+          else
+            echo "No matching change-type labels."
+          fi
+
+      - name: Request contributor reviews
+        if: ${{ always() && !github.event.pull_request.draft && (github.event.action == 'opened' || github.event.action == 'ready_for_review') }}
+        shell: bash
+        run: |
+          reviewers=$(gh api --paginate "repos/$GH_REPO/contributors?per_page=100" \
+            --jq ".[] | select(.type == \"User\" and .login != \"$PR_AUTHOR\") | .login")
+          failed=0
+          while IFS= read -r reviewer; do
+            [ -n "$reviewer" ] || continue
+            if ! gh api "repos/$GH_REPO/pulls/$PR_NUMBER/requested_reviewers" -f "reviewers[]=$reviewer"; then
+              echo "::warning::Could not request review from $reviewer; check their repository access."
+              failed=1
+            fi
+          done <<< "$reviewers"
+          exit "$failed"
